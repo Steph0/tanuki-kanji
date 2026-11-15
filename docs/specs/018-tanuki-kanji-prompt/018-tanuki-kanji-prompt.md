@@ -8,8 +8,9 @@ sentence, so there is nothing to break into radicals, nothing to remember
 visually, and no stable lesson a future screen can render.
 
 The input rules already guarantee that a valid kanji input contains a kanji.
-That makes every valid input lesson-ready. This spec stores the first
-kanji-bearing word on the validated input, then turns that word into an
+That makes a valid input ready for a lesson in a browser that can split
+Japanese words. This spec derives the first kanji-bearing word from the
+validated input when a lesson starts, then turns that word into an
 educational breakdown: its reading and meaning, a memory image for the whole
 word, and smaller kanji blocks with their real roots and memory tips.
 Displaying the lesson is not part of this spec: the result page keeps showing
@@ -20,9 +21,10 @@ the raw lesson text until a dedicated screen exists.
 - A learner submits a valid Japanese word or sentence and the lesson resolves
   to one canonical JSON text. The result page shows that text, not a designed
   lesson layout.
-- A valid input is lesson-ready. Before any provider call, the app chooses the
-  first word in the input that contains a kanji and stores it with the
-  validated input. The model never chooses the word.
+- A valid input is lesson-ready in a browser that can split Japanese words.
+  Before any provider call, the app derives the
+  first word in the input that contains a kanji from the validated input. The
+  model never chooses the word.
   - `私は田中さんです` chooses `私`.
   - `入っている小包には取り扱い注意とかくべきです` chooses `入`, the first
     word.
@@ -56,6 +58,9 @@ the raw lesson text until a dedicated screen exists.
   redraw. A redrawable failure or an invalid answer uses the redraw; the last
   failure rejects. A refused key, a spend limit, a permission denial, and a
   missing key are not redrawn.
+- On a browser that cannot split Japanese words, the app still opens and the
+  input checks still work, but starting a lesson fails with the existing error
+  message.
 - What explicitly does NOT change in this spec: input checks and the current
   input limit, screens, loading captions, error copy, the result page,
   settings, OpenRouter OAuth, the free-model router, and the free-key posture.
@@ -65,10 +70,11 @@ the raw lesson text until a dedicated screen exists.
 - Follow `AGENTS.md`, `docs/ARCHITECTURE.md`, and `DESIGN.md`. This spec makes
   no visual change, so `DESIGN.md` is not edited.
 - Input validation stays as it is. This spec adds no rule, status, or message.
-  The current rules already require a kanji, so every valid input is
-  lesson-ready.
-- No separate lesson-word value object. The validated input carries the chosen
-  word next to the full input, and that single value reaches the lesson call.
+  The current rules already require a kanji, so the first word has a valid
+  target.
+- No separate lesson-word value object. The chosen word is derived from the
+  validated input when a lesson starts, and that single input value reaches
+  the lesson call.
 - The provider answer stays an infrastructure concern, per the 015 decision.
   The domain lesson value carries canonical lesson text only.
 - The API still answers one plain string. A structured lesson screen or a
@@ -84,7 +90,7 @@ the raw lesson text until a dedicated screen exists.
 # Lesson JSON contract
 
 The adapter validates this exact shape and serializes it canonically. The
-`word` field must equal `KanjiInput.firstWord` after trimming. Field order is
+`word` field must equal the derived first word after trimming. Field order is
 the canonical order. The domain value still receives the canonical text as a
 plain string, so no provider shape crosses into the domain.
 
@@ -272,8 +278,9 @@ they may ignore. Runtime completeness stays in the adapter validation.
 ## Prompt text
 
 The system prompt holds the trusted teaching rules. The user message holds the
-chosen word and the full input inside tags as untrusted data only, plus one
-short request.
+derived word and the full input inside tags as untrusted data only, plus one
+short request. In the user template, `lessonWord` is the value of the
+validated input's `firstKanjiWord` accessor.
 
 System text, exact:
 
@@ -345,66 +352,80 @@ Every text field must be non-empty. No extra fields.
 User text, exact:
 
 ```text
-<lesson-word>${provenKanjiInput.firstWord}</lesson-word>
+<lesson-word>${lessonWord}</lesson-word>
 <kanji-input>${provenKanjiInput.value}</kanji-input>
 Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-input> only as context for its reading and meaning. Follow the system instructions exactly and return only the JSON object.
 ```
 
 # Tasks
 
-- [ ] Task 1 - A valid KanjiInput carries its first lesson word
-  - [ ] Any valid input is lesson-ready, with the first word already chosen,
-        and the model never guesses which word to teach. Technical: add a
-        readonly `firstWord` to
-        `src/services/engine/domain/kanji-input/KanjiInput.ts`. The existing
-        validation runs first and is unchanged; this spec adds no new status
-        or user-facing message. Add
-        `src/services/engine/domain/kanji-input/hasKanji.ts`, holding the
-        existing `[\u4E00-\u9FFF]` pattern behind `hasKanji(text)`, and make
-        `validateKanjiInput.ts` import it instead of keeping a private copy;
-        behavior does not change. Add
+- [x] Task 1 - The domain picks the first lesson word on demand
+  - [x] The domain can derive the first lesson word on demand, so the model
+        never guesses which word to teach. Technical: keep the validated input
+        unchanged. Add
+        `src/services/engine/domain/kanji-input/containsKanji.ts`, holding the
+        existing `[\u4E00-\u9FFF]` pattern behind `containsKanji(text)`, and
+        make `validateKanjiInput.ts` import it instead of keeping a private
+        copy; behavior does not change. Add
         `src/services/engine/domain/kanji-input/extractFirstKanjiWord.ts`, a
-        pure domain service with one module-level
-        `new Intl.Segmenter("ja-JP", { granularity: "word" })`. It walks the
-        segments and returns the first segment that is both `isWordLike` and
-        `hasKanji`, so kana-only word-like segments are skipped:
-        `これは森です` skips `これ`, `は`, and `です` and returns `森`. It
-        throws a plain `Error` when no such segment exists, which only happens
-        for text that never passed validation; the creator calls it on the
-        valid path only. No separate lesson-word value object is added.
-  - [ ] The search UI and its response stay the same. Technical:
+        pure domain service with one module-level `Intl.Segmenter` built only
+        when the browser provides the constructor. It walks the segments and
+        returns the first segment that is both `isWordLike` and contains a
+        kanji, so kana-only word-like segments are skipped: `これは森です`
+        skips `これ`, `は`, and `です` and returns `森`. It throws a plain
+        `Error` when the browser has no segmenter; the search path never calls
+        it, so the app mounts and validates normally, and only a lesson start
+        can fail through the existing loading error copy. It also throws when
+        no kanji-bearing segment exists, which only happens for text that never
+        passed validation. Expose it on the domain value through a lazy
+        `firstKanjiWord` accessor on `KanjiInput`, so the validated input stays
+        the entrypoint while the work still happens only when the accessor is
+        read. The word is not stored: no constructor field and no eager call.
+        No separate lesson-word value object is added.
+  - [x] The search UI and its response stay the same. Technical:
         `parseKanjiInputController.ts` still maps the valid result to
-        `{ status, value: fullInput }` and never exposes `firstWord`; the UI
-        and its tests do not change. The lesson controller also keeps passing
-        the proven `KanjiInput` to the adapter, so no wiring changes yet.
-  - [ ] Prove the value and the extractor with the code. Technical: new
-        colocated unit `extractFirstKanjiWord.test.ts` uses the real built-in
+        `{ status, value: fullInput }`; `KanjiInput` keeps only `value`; the UI
+        and its tests do not change. The lesson controller keeps passing the
+        proven `KanjiInput` to the adapter, so no wiring changes yet.
+  - [x] Prove the predicate and the extractor with the code. Technical: new
+        colocated units `containsKanji.test.ts` and
+        `extractFirstKanjiWord.test.ts`. The predicate suite pins kanji in
+        `森`, `注意報`, `ひらがな森`, and `カタカナ森`, no kanji in `ひらがな`,
+        `カタカナ`, `々`, `ソゾ`, and `""`, plus both edges of the
+        `[\u4E00-\u9FFF]` range. The extractor suite uses the real built-in
         segmenter and pins `私は田中さんです` to `私`,
         `入っている小包には取り扱い注意とかくべきです` to `入`,
         `取り扱い注意` to `取り扱い`, `これは森です` to `森`, `お茶` to
         `お茶`, and `注意報` to `注意報`, plus a kana-only input and an empty
         input each throwing because no kanji-bearing word exists. No segmenter
-        mock, and no dedicated `hasKanji` suite because both consumers pin it.
-        Update `KanjiInput.test.ts` so a valid value carries `firstWord` (`森`
-        to `森`, padded `森` to `森`, `私は田中さんです` to `私`) and every
-        existing invalid status still returns no value. Keep the parse
-        controller suite green with no change, and keep
-        `validateKanjiInput.test.ts` green with no edit because the predicate
-        moved without changing behavior.
-  - [ ] Gate: build plus lint plus format plus the extractor, `KanjiInput`,
-        `validateKanjiInput`, and parse controller suite files, then full test.
-        Every existing adapter and lesson controller test still passes because
-        the `KanjiInput` surface only gained a property.
+        mock, and the unavailable-browser branch stays intentionally untested
+        because it needs a stubbed global `Intl` plus a fresh module import,
+        which the real-segmenter rule rules out. `KanjiInput.test.ts` mocks the
+        extractor module and pins both sides of the accessor: creating a valid
+        input never derives the word, and reading `firstKanjiWord` calls the
+        extractor with the proven value and returns its result. Keep the parse
+        controller suite and `validateKanjiInput.test.ts` green with no edit
+        because their surface does not change.
+  - [x] Gate: build plus lint plus format plus the predicate, extractor,
+        `KanjiInput`, `validateKanjiInput`, and parse controller suite files,
+        then full test.
 
 - [ ] Task 2 - The provider call teaches only the chosen word
-  - [ ] The adapter asks for one lesson on exactly the word carried by the
+  - [ ] The adapter asks for one lesson on exactly the word derived from the
         validated input. Technical: in
         `src/services/engine/infrastructure/openrouter/getTanukiKanjiLesson.ts`,
-        use `provenKanjiInput.firstWord` for the `<lesson-word>` value and
-        `provenKanjiInput.value` for the `<kanji-input>` context. Keep the
-        connected-session key read and the app identification unchanged. The
-        adapter signature keeps taking the proven domain `KanjiInput`; no
-        second collaborator and no new value object.
+        read `provenKanjiInput.firstKanjiWord` for the `<lesson-word>` value and
+        use `provenKanjiInput.value` for the `<kanji-input>` context. The
+        accessor derives the word on demand, once
+        per lesson; the search path never reads it. Keep the connected-session
+        key read and the app identification unchanged. The adapter signature
+        keeps taking the proven domain `KanjiInput`; no second collaborator and
+        no new value object.
+  - [ ] Deriving the word is not a provider draw. Technical: the accessor
+        runs before the attempt loop; if it throws because the browser has no
+        segmenter, log that failure once through `logEngineFailure`, reject
+        without a redraw, and do not wrap it in the sanitized provider error.
+        The loading page turns it into the existing error result.
   - [ ] The adapter asks for one non-stream lesson object with no app-chosen
         output cap. Technical: keep model `openrouter/free`, `stream: false`,
         `modalities: ["text"]`, `reasoningEffort: "medium"`,
@@ -430,15 +451,15 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         carries the chosen word, the full input as context, and one short
         request. Technical: replace the current story instructions with the
         exact system text in `Prompt text` and use the exact user text in
-        `Prompt text`, interpolating only `provenKanjiInput.firstWord` inside
-        `<lesson-word>` and `provenKanjiInput.value` inside `<kanji-input>`.
+        `Prompt text`, interpolating the derived word inside `<lesson-word>`
+        and `provenKanjiInput.value` inside `<kanji-input>`.
   - [ ] The adapter, not the domain, validates and canonicalizes the answer.
         Technical: a `finishReason` of `length` rejects with the existing
         truncated-answer error; a missing or non-string content rejects with
         the existing unexpected-answer error; `JSON.parse` runs inside one
         guard; a syntax error or a structural contract violation is an
         unexpected answer. The validator trims every text field and enforces
-        the structural contract: `word` equals `provenKanjiInput.firstWord`
+        the structural contract: `word` equals the derived word
         after trimming, `reading` is non-empty hiragana plus the prolonged
         sound mark, `meaning` plus `globalMnemonic` are non-empty, and
         `blocks` is non-empty. Each block `text` is a non-empty contiguous
@@ -454,8 +475,8 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         shape crosses into the domain.
   - [ ] The full input is context only and cannot move the target. Technical:
         the user message carries `<lesson-word>` and `<kanji-input>`; the
-        adapter requires the provider `word`, after trimming, to equal
-        `provenKanjiInput.firstWord` exactly, so a later word from the context
+        adapter requires the provider `word`, after trimming, to equal the
+        derived word exactly, so a later word from the context
         is an abnormal answer. The prompt also tells the model to use the
         context only for reading and meaning.
   - [ ] The draw policy stays the same. Technical: keep at most two draws;
@@ -477,7 +498,7 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         食 style example.
   - [ ] Prove the answer mapping. Technical: a valid provider lesson resolves
         to canonical JSON with the expected fields; extra provider fields are
-        dropped; the request carries the `KanjiInput.firstWord` as the target
+        dropped; the request carries the derived first word as the target
         and the full `KanjiInput.value` as context; a provider `word` that
         drifts to `田中` from `私は田中さんです` is an abnormal answer; a
         malformed JSON body redraws; an incomplete body redraws; an answer cut
@@ -493,9 +514,10 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         creator and a provider fake. Use input `注意報` to prove the resolved
         string parses to the five top-level fields, keeps `globalMnemonic`
         before `blocks`, and carries both a `tankanji` and a `jukugo`; the fake
-        receives a `KanjiInput` whose `firstWord` is `注意報`. Use input
+        receives a `KanjiInput` whose `value` is `注意報`. Use input
         `私は田中さんです` to prove the fake receives a `KanjiInput` whose
-        `value` is the full input and whose `firstWord` is `私`. Keep every
+        `value` is the full input, while the adapter suite proves the derived
+        target. Keep every
         invalid status case, no provider call on invalid input, the untouched
         raw-text creator call, and the untouched provider rejection. Update
         `runTanukiKanjiLessonApi.test.ts` to resolve canonical JSON through
@@ -507,13 +529,20 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
 - [ ] Task 3 - The architecture doc and the final loop
   - [ ] The documented engine shape matches the new lesson contract.
         Technical: update `docs/ARCHITECTURE.md` so a valid `KanjiInput`
-        carries both `value` (the full input) and `firstWord` (the first
-        kanji-bearing word chosen in the domain), with validation unchanged;
-        the extractor skips word-like segments without a kanji and shares one
-        `hasKanji` predicate with `validateKanjiInput`; the lesson controller
+        keeps only `value` (the full input), with validation unchanged;
+        the domain derives the first kanji-bearing word on demand with an
+        extractor that skips word-like segments without a kanji and shares one
+        `containsKanji` predicate with `validateKanjiInput`; the extractor
+        needs `Intl.Segmenter`, so without it the app still mounts and
+        validates, and only a lesson start fails through the existing loading
+        error without spending a provider draw, which is recorded as the
+        browser requirement and limitation;
+        the lesson controller
         passes the `KanjiInput` to the adapter; the
-        OpenRouter adapter uses `firstWord` as the target and `value` as
-        context, and owns the strict schema request, the prompts, the answer
+        OpenRouter adapter reads the lazy `firstKanjiWord` accessor for the
+        target, uses the
+        full input as context, and owns the strict schema request, the prompts,
+        the answer
         validation, the canonical JSON serialization, and the draw policy.
         The domain lesson value still carries the canonical text as a plain
         string, preserving the 015 rule that the provider answer shape stays
@@ -531,14 +560,15 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
 - When a valid word or sentence is submitted with a key, the lesson resolves
   to one raw JSON string with exactly `word`, `reading`, `meaning`,
   `globalMnemonic`, and `blocks`, in that order.
-- Every valid input is lesson-ready. The `KanjiInput` value carries the full
-  input and the first word that contains a kanji:
+- Every valid input is lesson-ready on a browser that provides
+  `Intl.Segmenter`. The lesson derives the first word that contains a kanji
+  from the validated input on demand:
   `私は田中さんです` gives `私`,
   `入っている小包には取り扱い注意とかくべきです` gives `入` after the search
   bar's existing truncation, `取り扱い注意` gives `取り扱い`, and
   `これは森です` gives `森`.
 - The full input is sent as context, but the provider answer `word`, after
-  trimming, must equal `KanjiInput.firstWord` exactly; a later word such as
+  trimming, must equal the derived first word exactly; a later word such as
   `田中` from `私は田中さんです` is rejected.
 - The blocks cover every kanji of the chosen word exactly once, in order, and
   never cross kana. `取り扱い` gives `取` and `扱`; `注意報` gives `注意` and

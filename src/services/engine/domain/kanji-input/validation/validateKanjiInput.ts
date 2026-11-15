@@ -1,3 +1,4 @@
+import { containsKanji } from "../containsKanji.ts";
 import type { NormalizedKanjiInput } from "../normalizeKanjiInput.ts";
 import { KANJI_INPUT_MAX_LENGTH } from "./KanjiInputValidationPolicy.ts";
 import { KanjiInputValidationStatus } from "./KanjiInputValidationStatus.ts";
@@ -5,8 +6,6 @@ import { KanjiInputValidationStatus } from "./KanjiInputValidationStatus.ts";
 const JAPANESE_WORD_PATTERN = /^[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\u3005]+$/u;
 
 const EXCLUDED_ITERATION_MARKS_PATTERN = /[\u309D\u309E\u30FD\u30FE]/u;
-
-const KANJI_PATTERN = /[\u4E00-\u9FFF]/u;
 
 export function validateKanjiInput(normalizedKanjiInput: NormalizedKanjiInput): KanjiInputValidationStatus {
   if (isEmpty(normalizedKanjiInput)) {
@@ -42,10 +41,6 @@ function hasOnlyJapaneseCharacters(normalizedKanjiInput: NormalizedKanjiInput): 
 
 function hasExcludedIterationMarks(normalizedKanjiInput: NormalizedKanjiInput): boolean {
   return EXCLUDED_ITERATION_MARKS_PATTERN.test(normalizedKanjiInput);
-}
-
-function containsKanji(normalizedKanjiInput: NormalizedKanjiInput): boolean {
-  return KANJI_PATTERN.test(normalizedKanjiInput);
 }
 
 function isOverKanjiInputLimit(normalizedKanjiInput: NormalizedKanjiInput): boolean {

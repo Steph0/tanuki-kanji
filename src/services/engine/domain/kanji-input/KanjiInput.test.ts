@@ -1,9 +1,31 @@
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { extractFirstKanjiWord } from "./extractFirstKanjiWord.ts";
 import { KanjiInput } from "./KanjiInput.ts";
 import { KANJI_INPUT_MAX_LENGTH } from "./validation/KanjiInputValidationPolicy.ts";
 import { KanjiInputValidationStatus } from "./validation/KanjiInputValidationStatus.ts";
 
+vi.mock("./extractFirstKanjiWord.ts", () => ({ extractFirstKanjiWord: vi.fn(() => "私") }));
+
 describe("KanjiInput", () => {
+  beforeEach(() => {
+    vi.mocked(extractFirstKanjiWord).mockClear();
+  });
+
+  test("does not derive the first word while validating", () => {
+    const result = KanjiInput.create("私は田中さんです");
+    expect(result.status).toBe(KanjiInputValidationStatus.VALID);
+    expect(vi.mocked(extractFirstKanjiWord)).not.toHaveBeenCalled();
+  });
+
+  test("derives the first word on demand when the accessor is read", () => {
+    const result = KanjiInput.create("私は田中さんです");
+    expect(result.status).toBe(KanjiInputValidationStatus.VALID);
+    if (result.status === KanjiInputValidationStatus.VALID) {
+      expect(result.value.firstKanjiWord).toBe("私");
+      expect(vi.mocked(extractFirstKanjiWord)).toHaveBeenCalledWith("私は田中さんです");
+    }
+  });
+
   test("hands back an instance with its proven text when valid", () => {
     const result = KanjiInput.create("森");
     expect(result.status).toBe(KanjiInputValidationStatus.VALID);

@@ -1,3 +1,4 @@
+import { extractFirstKanjiWord } from "./extractFirstKanjiWord.ts";
 import { normalizeKanjiInput } from "./normalizeKanjiInput.ts";
 import { KanjiInputValidationStatus } from "./validation/KanjiInputValidationStatus.ts";
 import { validateKanjiInput } from "./validation/validateKanjiInput.ts";
@@ -20,5 +21,9 @@ export class KanjiInput {
       return { status, value: new KanjiInput(normalizedKanjiInput) };
     }
     return { status };
+  }
+
+  get firstKanjiWord(): string {
+    return extractFirstKanjiWord(this.value);
   }
 }
