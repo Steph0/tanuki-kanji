@@ -12,15 +12,16 @@ That makes a valid input ready for a lesson in a browser that can split
 Japanese words. This spec derives the first kanji-bearing word from the
 validated input when a lesson starts, then turns that word into an
 educational breakdown: its reading and meaning, a memory image for the whole
-word, and smaller kanji blocks with their real roots and memory tips.
+word, and smaller kanji blocks with their real roots, etymology, and one
+short memory story each.
 Displaying the lesson is not part of this spec: the result page keeps showing
 the raw lesson text until a dedicated screen exists.
 
 # What
 
 - A learner submits a valid Japanese word or sentence and the lesson resolves
-  to one canonical JSON text. The result page shows that text, not a designed
-  lesson layout.
+  to one ordered lesson JSON text. The result page shows that text, not a
+  designed lesson layout.
 - A valid input is lesson-ready in a browser that can split Japanese words.
   Before any provider call, the app derives the
   first word in the input that contains a kanji from the validated input. The
@@ -37,20 +38,22 @@ the raw lesson text until a dedicated screen exists.
   provider answer is an error.
 - The lesson header carries the chosen word, its hiragana reading, and one
   short sentence giving its common meaning or meanings.
-- One global mnemonic gives a mental image for the whole word. It sits between
-  the header and the kanji blocks.
+- One memorization tip tells a short, concrete story for the whole word,
+  connecting the block stories into one mental picture. It sits between the
+  header and the kanji blocks.
 - The lesson then lists kanji blocks in word order. A block is either one
   single kanji or a group of related adjacent kanji forming a jukugo cluster.
 - Every kanji in the chosen word appears exactly once across the blocks, in
   order. Kana separates blocks and is never crossed by a cluster.
 - For `取り扱い`, the blocks are `取` and `扱`. For `注意報`, the blocks are
   `注意` and `報`.
-- Each block carries every kanji it contains, each kanji's radicals or
-  etymological components with their real history and etymology, and one
-  block-level memorization tip built from those roots.
-- A block memorization tip uses mental imagery, not a list or a definition
-  restatement.
-- The canonical lesson has only the agreed fields. A malformed or incomplete
+- Each block carries every kanji it contains, each kanji's on'yomi and kun'yomi
+  readings, each kanji's radicals or etymological components with their real
+  history and etymology, and one short block-level memory story built from
+  those roots.
+- Every memorization tip uses simple mental imagery and the same
+  everyday-role naming, not a list, a definition, or an abstract gloss.
+- The lesson JSON has only the agreed fields. A malformed or incomplete
   provider answer is an error and is never displayed as a lesson.
 - The app sets no output length cap, so a rich lesson can be as long as the
   provider allows.
@@ -76,7 +79,7 @@ the raw lesson text until a dedicated screen exists.
   validated input when a lesson starts, and that single input value reaches
   the lesson call.
 - The provider answer stays an infrastructure concern, per the 015 decision.
-  The domain lesson value carries canonical lesson text only.
+  The domain lesson value carries lesson JSON text only.
 - The API still answers one plain string. A structured lesson screen or a
   changed engine API is out of scope.
 - Keep the current key posture, the free-model router, and the layered strict
@@ -89,17 +92,17 @@ the raw lesson text until a dedicated screen exists.
 
 # Lesson JSON contract
 
-The adapter validates this exact shape and serializes it canonically. The
-`word` field must equal the derived first word after trimming. Field order is
-the canonical order. The domain value still receives the canonical text as a
-plain string, so no provider shape crosses into the domain.
+The adapter validates this exact shape and serializes it in the fixed field
+order. The `word` field must equal the derived first word after trimming. The
+domain value still receives the lesson JSON text as a plain string, so no
+provider shape crosses into the domain.
 
 ```json
 {
   "word": "注意報",
   "reading": "ちゅういほう",
   "meaning": "A weather warning or advisory.",
-  "globalMnemonic": "Imagine a warning sign carried by a news bulletin across the sky...",
+  "memorizationTip": "Imagine a water pourer (注) with a listening heart (意) while a messenger (報) raises a hand to shout a weather warning...",
   "blocks": [
     {
       "text": "注意",
@@ -107,6 +110,8 @@ plain string, so no provider shape crosses into the domain.
       "characters": [
         {
           "character": "注",
+          "onyomi": ["チュウ"],
+          "kunyomi": ["そそぐ"],
           "radicals": [
             {
               "radical": "氵",
@@ -122,6 +127,8 @@ plain string, so no provider shape crosses into the domain.
         },
         {
           "character": "意",
+          "onyomi": ["イ"],
+          "kunyomi": [],
           "radicals": [
             {
               "radical": "音",
@@ -136,7 +143,7 @@ plain string, so no provider shape crosses into the domain.
           ]
         }
       ],
-      "memorizationTip": "Imagine water (氵) pouring onto a master (主) whose heart (心) hears a sound (音) and pays attention..."
+      "memorizationTip": "Imagine a water pourer (注) with a listening heart (意)."
     },
     {
       "text": "報",
@@ -144,6 +151,8 @@ plain string, so no provider shape crosses into the domain.
       "characters": [
         {
           "character": "報",
+          "onyomi": ["ホウ"],
+          "kunyomi": ["むくいる"],
           "radicals": [
             {
               "radical": "幸",
@@ -161,19 +170,21 @@ plain string, so no provider shape crosses into the domain.
               "history": "The character 又 began as a drawing of a right hand..."
             }
           ]
-        }
-      ],
-      "memorizationTip": "Imagine a kneeling person (卩) under restraint (幸), raising a hand (又) to report a debt..."
+        },
+        "memorizationTip": "Imagine a messenger (報) raising a hand to shout a weather warning."
+      }
     }
   ]
 }
 ```
 
 The example above is shortened for readability. The real lesson must contain
-every radical history. A character's own history is carried by its radical
-entries: when the character itself is the smallest meaningful unit, it appears
-as its own radical entry; when it is a compound pictograph, the histories of
-its components together tell the character's story.
+every radical history and every character's on'yomi and kun'yomi readings; an
+empty array means the character has no reading of that type. A character's own
+history is carried by its radical entries: when the character itself is the
+smallest meaningful unit, it appears as its own radical entry; when it is a
+compound pictograph, the histories of its components together tell the
+character's story.
 
 The example uses `注意報` because the word segmenter treats it as one word and
 it contains both a jukugo cluster (`注意`) and a single kanji (`報`). The
@@ -191,7 +202,7 @@ they may ignore. Runtime completeness stays in the adapter validation.
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["word", "reading", "meaning", "globalMnemonic", "blocks"],
+  "required": ["word", "reading", "meaning", "memorizationTip", "blocks"],
   "properties": {
     "word": {
       "type": "string",
@@ -205,9 +216,9 @@ they may ignore. Runtime completeness stays in the adapter validation.
       "type": "string",
       "description": "One short English sentence giving the common meaning or meanings of word."
     },
-    "globalMnemonic": {
+    "memorizationTip": {
       "type": "string",
-      "description": "One vivid mental-image story for the whole word, built from the true histories and meanings of its blocks."
+      "description": "One short, concrete story for the whole word that connects the block stories, naming each character by a simple everyday role first and its glyph in parentheses, built from the true histories and meanings of its characters."
     },
     "blocks": {
       "type": "array",
@@ -232,11 +243,25 @@ they may ignore. Runtime completeness stays in the adapter validation.
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["character", "radicals"],
+              "required": ["character", "onyomi", "kunyomi", "radicals"],
               "properties": {
                 "character": {
                   "type": "string",
                   "description": "Exactly one kanji from this block."
+                },
+                "onyomi": {
+                  "type": "array",
+                  "description": "Every on'yomi reading of character, as hiragana or katakana strings. Use an empty array when the character has none.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "kunyomi": {
+                  "type": "array",
+                  "description": "Every kun'yomi reading of character, as hiragana strings. Use an empty array when the character has none.",
+                  "items": {
+                    "type": "string"
+                  }
                 },
                 "radicals": {
                   "type": "array",
@@ -266,7 +291,7 @@ they may ignore. Runtime completeness stays in the adapter validation.
           },
           "memorizationTip": {
             "type": "string",
-            "description": "One vivid mental-image mnemonic for the whole block, grounded in the histories, meanings, and visual shapes of its radicals."
+            "description": "One short, concrete story for this block alone that features every character in the block, naming each by a simple everyday role first and its glyph in parentheses, built from the true histories and meanings of its characters."
           }
         }
       }
@@ -299,8 +324,8 @@ STEP 1: HEADER
 - reading: the lesson word in hiragana and the prolonged sound mark only.
 - meaning: one short English sentence giving the common meaning or meanings of the lesson word.
 
-STEP 2: GLOBAL MNEMONIC
-- globalMnemonic: one vivid mental-image story that represents the whole lesson word. Build it from the true histories and meanings of its kanji blocks.
+STEP 2: WHOLE-WORD MEMORY
+- memorizationTip: one short, concrete story that connects the block stories into one mental picture of the whole lesson word. For every character, use its true history and meaning, and name it by a simple everyday role first, then its glyph in parentheses, for example a guard (代). Use simple people, animals, objects, and actions. Do not use abstract dictionary glosses, do not explain the meaning, and do not list the characters. Keep it to one or two sentences.
 
 STEP 3: KANJI BLOCKS
 - List blocks in the order they appear in the lesson word. Cover every kanji exactly once.
@@ -313,17 +338,18 @@ STEP 3: KANJI BLOCKS
 STEP 4: EACH BLOCK
 - text: the exact kanji text of the block as it appears in the lesson word.
 - characters: every kanji in the block, in order. character is exactly one kanji.
+- onyomi: every on'yomi reading of character, as an array of reading strings. Use an empty array when the character has no on'yomi.
+- kunyomi: every kun'yomi reading of character, as an array of reading strings. Use an empty array when the character has no kun'yomi. Keep the okurigana in the reading, for example そそぐ.
 - For each character, list its radicals or etymological components in radicals.
 - radical: the component as written, for example 氵, 耳, 又, 亼, or 皀.
 - meaning: a short English gloss of that component.
 - history: one to three accurate English sentences about the real history and etymology of that component. Do not invent etymology. If an origin is uncertain, say so briefly.
 - If a character has no smaller meaningful component, use the character itself as the radical and explain its pictographic origin. When you explain a character as a whole, the character itself may be the radical entry.
-- If a component repeats inside one character, list it once and mention the repetition in the block memorizationTip.
-- memorizationTip: one vivid mental-image mnemonic for the whole block, grounded in the histories, meanings, and visual shapes you listed. Make it visual and easy to remember, not a list and not a definition restatement.
+- If a component repeats inside one character, list it once.
+- memorizationTip: one short, concrete story for this block alone that features every character in the block, built from the histories and meanings you listed. Name each character by a simple everyday role first, then its glyph in parentheses. Keep it to one sentence.
 Style example for a block whose character is 食:
 - radical: 食
 - history: The character 食 originally depicted a container or bowl with a lid (the top portion) filled with food (the bottom portion). It represented covering food to keep it fresh or the presentation of a meal.
-- memorizationTip: Imagine a person (人) sitting under a roof, looking at a good meal below. The top part looks like a roof or person, and the bottom represents the food they are about to enjoy.
 
 STEP 5: OUTPUT
 Return only one JSON object. No markdown, no code fence, and no commentary.
@@ -331,22 +357,23 @@ Use exactly these fields:
 - word: the lesson word copied exactly
 - reading: string
 - meaning: string
-- globalMnemonic: string
+- memorizationTip: string
 - blocks: array of block objects
 Each block has:
 - text: string
 - type: "tankanji" or "jukugo"
 - characters: array of character objects
+- memorizationTip: string
 Each character has:
 - character: string
+- onyomi: array of reading strings, possibly empty
+- kunyomi: array of reading strings, possibly empty
 - radicals: array of radical objects
 Each radical has:
 - radical: string
 - meaning: string
 - history: string
-Each block also has:
-- memorizationTip: string
-Every text field must be non-empty. No extra fields.
+Every text value must be non-empty. No extra fields.
 ```
 
 User text, exact:
@@ -410,8 +437,8 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         `KanjiInput`, `validateKanjiInput`, and parse controller suite files,
         then full test.
 
-- [ ] Task 2 - The provider call teaches only the chosen word
-  - [ ] The adapter asks for one lesson on exactly the word derived from the
+- [x] Task 2 - The provider call teaches only the chosen word
+  - [x] The adapter asks for one lesson on exactly the word derived from the
         validated input. Technical: in
         `src/services/engine/infrastructure/openrouter/getTanukiKanjiLesson.ts`,
         read `provenKanjiInput.firstKanjiWord` for the `<lesson-word>` value and
@@ -421,23 +448,23 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         key read and the app identification unchanged. The adapter signature
         keeps taking the proven domain `KanjiInput`; no second collaborator and
         no new value object.
-  - [ ] Deriving the word is not a provider draw. Technical: the accessor
-        runs before the attempt loop; if it throws because the browser has no
-        segmenter, log that failure once through `logEngineFailure`, reject
-        without a redraw, and do not wrap it in the sanitized provider error.
-        The loading page turns it into the existing error result.
-  - [ ] The adapter asks for one non-stream lesson object with no app-chosen
+  - [x] Deriving the word is not a provider draw. Technical: the accessor
+        runs before the attempt loop. If it throws because the browser has no
+        segmenter, the unexpected error propagates untouched: no logging, no
+        redraw, and no wrapping in the sanitized provider error. The loading
+        page turns it into the existing error result.
+  - [x] The adapter asks for one non-stream lesson object with no app-chosen
         output cap. Technical: keep model `openrouter/free`, `stream: false`,
         `modalities: ["text"]`, `reasoningEffort: "medium"`,
         `LESSON_TIMEOUT_MS` moves to `240000`, and the SDK retries off; delete
         `LESSON_MAX_COMPLETION_TOKENS` and send no `maxCompletionTokens` or
         `maxTokens`.
-  - [ ] Reasoning effort is medium because the lesson is now a multi-step
+  - [x] Reasoning effort is medium because the lesson is now a multi-step
         knowledge task: choose blocks, cover every kanji, recover radical
         histories, and compose memory images. Minimal was a workaround for the
         old token budget and no longer fits. Keep the new timeout and the
         one-redraw policy, and pin the reasoning value in the adapter suite.
-  - [ ] The request asks for the strict schema in `Provider JSON schema`, not a
+  - [x] The request asks for the strict schema in `Provider JSON schema`, not a
         loose JSON object. Technical: `responseFormat` becomes `{ type:
         "json_schema", jsonSchema: { name: "tanuki_kanji_lesson", description:
         "One educational Tanuki Kanji lesson.", strict: true, schema:
@@ -447,13 +474,13 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         `openrouter/free` with `response_format` and `structured_outputs`, so
         `requireParameters` can filter the free pool to endpoints that support
         the strict schema.
-  - [ ] The system prompt carries every teaching rule and the user prompt
+  - [x] The system prompt carries every teaching rule and the user prompt
         carries the chosen word, the full input as context, and one short
         request. Technical: replace the current story instructions with the
         exact system text in `Prompt text` and use the exact user text in
         `Prompt text`, interpolating the derived word inside `<lesson-word>`
         and `provenKanjiInput.value` inside `<kanji-input>`.
-  - [ ] The adapter, not the domain, validates and canonicalizes the answer.
+  - [x] The adapter, not the domain, validates and normalizes the answer.
         Technical: a `finishReason` of `length` rejects with the existing
         truncated-answer error; a missing or non-string content rejects with
         the existing unexpected-answer error; `JSON.parse` runs inside one
@@ -461,45 +488,56 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         unexpected answer. The validator trims every text field and enforces
         the structural contract: `word` equals the derived word
         after trimming, `reading` is non-empty hiragana plus the prolonged
-        sound mark, `meaning` plus `globalMnemonic` are non-empty, and
-        `blocks` is non-empty. Each block `text` is a non-empty contiguous
-        substring of `word`, blocks appear in word order, together they cover
-        every kanji of `word` exactly once, `type` is exactly the enum value
-        `tankanji` or `jukugo` and matches the kanji count (`tankanji` for one,
-        `jukugo` for two or more), `characters` concatenate to the block text,
-        every character is one kanji, every character has at least one
-        radical, and every radical has non-empty `radical`, `meaning`, and
-        `history`. The canonical object is rebuilt in schema order with extra
-        provider fields dropped, then passed to `TanukiKanjiLesson.create` as
-        a JSON string. The domain value and its tests stay unchanged; no JSON
-        shape crosses into the domain.
-  - [ ] The full input is context only and cannot move the target. Technical:
+        sound mark, `meaning` plus the top-level `memorizationTip` are
+        non-empty, and `blocks` is non-empty. Each block `text` is a non-empty
+        contiguous substring of `word`, blocks appear in word order, together
+        they cover every kanji of `word` exactly once, `type` is exactly the
+        enum value `tankanji` or `jukugo` and matches the kanji count
+        (`tankanji` for one, `jukugo` for two or more), `characters`
+        concatenate to the block text, each block `memorizationTip` is
+        non-empty, every character is one kanji, and every
+        character has an `onyomi` and a `kunyomi` array whose entries are
+        non-empty strings (either array may be empty). Every character has at
+        least one radical, and every radical has non-empty `radical`,
+        `meaning`, and `history`. The lesson object is rebuilt in schema
+        order with extra provider fields dropped, then passed to
+        `TanukiKanjiLesson.create` as a JSON string. The domain value and its
+        tests stay unchanged; no JSON shape crosses into the domain.
+  - [x] The full input is context only and cannot move the target. Technical:
         the user message carries `<lesson-word>` and `<kanji-input>`; the
         adapter requires the provider `word`, after trimming, to equal the
         derived word exactly, so a later word from the context
         is an abnormal answer. The prompt also tells the model to use the
         context only for reading and meaning.
-  - [ ] The draw policy stays the same. Technical: keep at most two draws;
+  - [x] The draw policy stays the same. Technical: keep at most two draws;
         redraw a retryable request failure and an abnormal answer; never
         redraw `401`, `402`, or `403`; never draw without a session key; keep
         each failed draw logged once at the adapter in dev only with the full
         error, and keep the last failure as the sanitized
         `TanukiKanjiLessonProviderError` with a safe cause only.
-  - [ ] Prove the request and the prompt. Technical: update the adapter suite
+  - [x] Prove the request and the prompt. Technical: update the adapter suite
         to assert model, no token caps, `stream` false, modalities `["text"]`,
         reasoning medium, `response_format.type` `json_schema`, schema name
         `tanuki_kanji_lesson`, `strict` true, strict object rules on the top
         object plus block, character, and radical objects, the required field
-        lists, `provider.require_parameters` true, plugins `[{ id:
+        lists, including `onyomi` and `kunyomi` on every character,
+        `provider.require_parameters` true, plugins `[{ id:
         "response-healing" }]`, the two roles, the exact system text, the exact
         `<lesson-word>` and `<kanji-input>` user text, and the prompt rules:
         exact target copy, context only, block examples `取り扱い` and
-        `注意報`, no invented etymology, no definition restatement, and the
-        食 style example.
-  - [ ] Prove the answer mapping. Technical: a valid provider lesson resolves
-        to canonical JSON with the expected fields; extra provider fields are
+        `注意報`, the whole-word tip as a short concrete story that connects
+        the block stories and features every character, each named by a simple
+        everyday role then its glyph in parentheses, the block tip as a short
+        concrete story built from the listed histories, no abstract dictionary
+        glosses, no definition restatement, one or two sentences, the on'yomi
+        and kun'yomi arrays, no invented etymology, and the 食 style example.
+  - [x] Prove the answer mapping. Technical: a valid provider lesson resolves
+        to lesson JSON with the expected fields; extra provider fields are
         dropped; the request carries the derived first word as the target
-        and the full `KanjiInput.value` as context; a provider `word` that
+        and the full `KanjiInput.value` as context; each character's
+        `onyomi` and `kunyomi` arrays are trimmed and kept, including an empty
+        array, while a missing or non-array reading field and a non-string
+        entry are abnormal answers; a provider `word` that
         drifts to `田中` from `私は田中さんです` is an abnormal answer; a
         malformed JSON body redraws; an incomplete body redraws; an answer cut
         off by the provider redraws; the first attempt plus one redraw
@@ -509,25 +547,27 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         missing key sends no request; and the sanitized error plus the single
         dev log keep their current shape. The suite never calls the network:
         MSW only.
-  - [ ] Prove the controller and the API. Technical: update
+  - [x] Prove the controller and the API. Technical: update
         `runTanukiKanjiLessonController.test.ts` with the real `KanjiInput`
         creator and a provider fake. Use input `注意報` to prove the resolved
-        string parses to the five top-level fields, keeps `globalMnemonic`
-        before `blocks`, and carries both a `tankanji` and a `jukugo`; the fake
+        string parses to the five top-level fields, keeps the top-level
+        `memorizationTip` before `blocks`, keeps a `memorizationTip` on each
+        block, and carries both a `tankanji` and a
+        `jukugo`; the fake
         receives a `KanjiInput` whose `value` is `注意報`. Use input
         `私は田中さんです` to prove the fake receives a `KanjiInput` whose
         `value` is the full input, while the adapter suite proves the derived
         target. Keep every
         invalid status case, no provider call on invalid input, the untouched
         raw-text creator call, and the untouched provider rejection. Update
-        `runTanukiKanjiLessonApi.test.ts` to resolve canonical JSON through
+        `runTanukiKanjiLessonApi.test.ts` to resolve lesson JSON through
         the real singleton with the adapter mocked, plus one invalid input
         shape. UI suites stay on the shared fake services and need no change.
-  - [ ] Gate: build plus lint plus format plus the adapter, controller, and API
+  - [x] Gate: build plus lint plus format plus the adapter, controller, and API
         suite files, then full test.
 
-- [ ] Task 3 - The architecture doc and the final loop
-  - [ ] The documented engine shape matches the new lesson contract.
+- [x] Task 3 - The architecture doc and the final loop
+  - [x] The documented engine shape matches the new lesson contract.
         Technical: update `docs/ARCHITECTURE.md` so a valid `KanjiInput`
         keeps only `value` (the full input), with validation unchanged;
         the domain derives the first kanji-bearing word on demand with an
@@ -543,23 +583,23 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
         target, uses the
         full input as context, and owns the strict schema request, the prompts,
         the answer
-        validation, the canonical JSON serialization, and the draw policy.
-        The domain lesson value still carries the canonical text as a plain
+        validation, the lesson JSON serialization, and the draw policy.
+        The domain lesson value still carries the lesson JSON text as a plain
         string, preserving the 015 rule that the provider answer shape stays
         in infrastructure. Record that a structured UI is deliberately out of
         scope for this spec.
-  - [ ] Final loop: `npm run build` plus `npm run lint` plus `npm run format`
+  - [x] Final loop: `npm run build` plus `npm run lint` plus `npm run format`
         plus `npm run test`; axe at App level stays clean.
-  - [ ] No live provider call. If the user asks for a live smoke test, make
+  - [x] No live provider call. If the user asks for a live smoke test, make
         exactly one request with explicit approval first.
-  - [ ] Review `git diff --stat`; no `DESIGN.md` change, no new dependency, no
+  - [x] Review `git diff --stat`; no `DESIGN.md` change, no new dependency, no
         staging, no commit.
 
 # Acceptance
 
 - When a valid word or sentence is submitted with a key, the lesson resolves
   to one raw JSON string with exactly `word`, `reading`, `meaning`,
-  `globalMnemonic`, and `blocks`, in that order.
+  `memorizationTip`, and `blocks`, in that order.
 - Every valid input is lesson-ready on a browser that provides
   `Intl.Segmenter`. The lesson derives the first word that contains a kanji
   from the validated input on demand:
@@ -573,10 +613,14 @@ Build one Tanuki Kanji lesson for the word inside <lesson-word>. Use <kanji-inpu
 - The blocks cover every kanji of the chosen word exactly once, in order, and
   never cross kana. `取り扱い` gives `取` and `扱`; `注意報` gives `注意` and
   `報`.
-- Every block names its characters, gives each character's radicals with a
-  non-empty real history and etymology, and gives one mental-image
-  memorization tip. The lesson also gives one global mental-image mnemonic
-  before the blocks.
+- Every block names its characters, gives each character's on'yomi and
+  kun'yomi readings (possibly empty for a reading type the character lacks),
+  gives each character's radicals with a non-empty real history and
+  etymology, and gives one block memory tip: a short, concrete story built from
+  those histories, naming each character by a simple everyday role then its
+  glyph in parentheses. The lesson also gives one whole-word memorization tip
+  before the blocks that connects the block stories into one short, concrete
+  story, not an abstract gloss, a list, or a definition restatement.
 - Each provider draw is one non-stream chat request with `openrouter/free`,
   no app-chosen output token cap, a strict `json_schema` response format,
   `provider.require_parameters` true, and the response-healing plugin.

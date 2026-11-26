@@ -84,6 +84,17 @@ owns layering, naming, and how each side is tested.
   module next to the vocabulary. A domain value crosses into a provider
   call as that domain value, never as a raw string, so an unvalidated word
   cannot cross the boundary.
+- The valid `KanjiInput` keeps only `value`, the full validated input, and
+  its input validation is unchanged. A lazy `firstKanjiWord` accessor
+  derives the first word that contains a kanji on demand through
+  `extractFirstKanjiWord`, which walks a module-level `Intl.Segmenter` and
+  skips word-like segments without a kanji. `containsKanji` is the one
+  predicate shared with `validateKanjiInput`. The word is not stored, and
+  the search path never reads it, so no separate lesson-word value object
+  exists. The extractor needs `Intl.Segmenter`: without it the app still
+  mounts and validates, but a lesson start fails through the existing
+  loading error without spending a provider draw. This is the spec's
+  browser requirement and limitation.
 - `application/openrouter-session/`: orchestration for the OAuth API only.
   `beginOpenRouterAuthorization` answers `ready` with the one-shot
   authorization URL or `refused`; `captureOpenRouterAuthorizationReturn`
@@ -102,8 +113,9 @@ owns layering, naming, and how each side is tested.
   path is ctrl+clickable from the controller. It stays thin: no rule (the
   lesson controller excepted), no SDK import. The lesson controller applies
   the input validation through `KanjiInput.create`, owns the
-  `InvalidKanjiInput` boundary error, calls the provider adapter, and maps
-  the lesson to its text with no `mapToResponse` presenter.
+  `InvalidKanjiInput` boundary error, passes the proven `KanjiInput` to the
+  provider adapter, and returns the lesson text with no `mapToResponse`
+  presenter.
 - `controller/openrouter-session/`: `openRouterSessionApi.ts` exposes
   `beginAuthorization`, `completeAuthorization`, `captureAuthorizationReturn`,
   `connectDevelopmentSession`, `hasSession`, and `disconnect`.
@@ -142,10 +154,35 @@ owns layering, naming, and how each side is tested.
   owns the error posture: each failed attempt logs the full provider error
   here in dev only (`import.meta.env.DEV`), and a sanitized error
   carrying a safe cause (status or code) travels up.
+- The lesson adapter owns the whole lesson exchange. It reads
+  `provenKanjiInput.firstKanjiWord` for the `<lesson-word>` target and
+  `provenKanjiInput.value` for the `<kanji-input>` context. Each draw is one
+  non-stream `openrouter/free` request with no app-chosen output cap, the
+  strict `json_schema` response format, `require_parameters` true, and the
+  response-healing plugin, and builds both prompts. It also owns the answer
+  validation and the lesson JSON serialization, rebuilding the object in
+  fixed field order and dropping extra provider fields. The domain lesson
+  value still carries that JSON text as a plain string, so no provider
+  answer shape crosses into the domain (the 015 rule). A structured lesson
+  UI is deliberately out of scope for this spec; the result page keeps
+  showing the raw JSON string.
 - `infrastructure/logging/logEngineFailure.ts`: the one dev-only logger.
-  Every engine `catch` binds its failure and reports it through this
-  function, so no failure disappears without at least a dev console line.
-  A caught failure stays out of production output.
+  Expected provider failures are caught at the adapter and reported through
+  this function. Unexpected errors are not caught, so they surface as
+  crashes. A caught failure stays out of production output.
+
+### Errors
+
+- Provider responses are the untrusted boundary. The adapter parses and
+  validates them, turns malformed answers into its own error, and never lets
+  a provider shape cross into the domain.
+- Everything behind a proven domain value follows the nominal path. Do not
+  add guards, fallbacks, or `try`/`catch` for states the domain invariants
+  already rule out; read the value and let a broken invariant throw.
+- Unexpected errors are not caught, logged, wrapped, or converted. They
+  propagate and crash, so a real defect stays visible instead of becoming a
+  generic product error. Catch only the failures the layer can actually
+  handle, and rethrow the rest.
 
 ### OAuth round trip
 
@@ -247,7 +284,10 @@ sequenceDiagram
   singleton. The lesson Api suite mocks the provider adapter module for a
   fake provider, so the real singleton stays offline.
 - Unit, provider (`infrastructure/<provider>/<adapter>.test.ts`): the
-  request the adapter sends plus its failure shape, driven through MSW.
+  request the adapter sends plus its failure shape, driven through MSW. The
+  lesson adapter suite also pins the strict schema request and prompts, the
+  answer mapping and redraw policy, and the fail-fast path when the word
+  extractor throws.
 - `describe` names carry `unit` / `integration`, with `nominal` / `errors`
   sub-contexts where a matrix exists.
 - Only the Api integration suite calls the real singleton, offline; every
